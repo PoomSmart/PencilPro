@@ -5,16 +5,11 @@
 #import <IOKit/hid/IOHIDEvent.h>
 #import <theos/IOSMacros.h>
 
-#define IOHIDEventFieldOffsetOf(field) (field & 0xffff)
-#define kIOHIDEventFieldDigitizerAuxiliaryPressure 0xB000B
-#define kIOHIDEventFieldDigitizerTiltX 0xB000D
-#define kIOHIDEventFieldDigitizerDensity 0xB0012
-
-typedef NS_ENUM(uint32_t, IOHIDDigitizerEventUpdateMask) {
-    kIOHIDDigitizerEventUpdateAuxiliaryPressureMask         = 1<<IOHIDEventFieldOffsetOf(kIOHIDEventFieldDigitizerAuxiliaryPressure),
-    kIOHIDDigitizerEventUpdateTiltXMask                     = 1<<IOHIDEventFieldOffsetOf(kIOHIDEventFieldDigitizerTiltX),
-    kIOHIDDigitizerEventUpdateDensityMask                   = 1<<IOHIDEventFieldOffsetOf(kIOHIDEventFieldDigitizerDensity),
-};
+// FromEdgeTip (1<<11) | SwipePending (1<<13) | Apple's extra 1<<18 bit.
+// __UIEventHasEdgePendingOrLocked tests the event mask against this.
+#define kAppleEdgePendingOrLockedMask 0x42800
+// EstimatedAltitude | EstimatedAzimuth | EstimatedPressure. Set by Apple Pencil.
+#define kPencilEstimatedEventMask 0x70000000
 
 @interface UIEvent (Private)
 - (IOHIDEventRef)_hidEvent;
@@ -53,6 +48,10 @@ CFIndex (*_IOHIDEventGetIntegerValue)(IOHIDEventRef, IOHIDEventField);
     %orig(YES);
 }
 
+- (void)sbf_setStylusTouchesAllowed:(BOOL)allowed {
+    %orig(YES);
+}
+
 %end
 
 %hook SBSystemGestureManager
@@ -81,11 +80,10 @@ bool hasEdgePendingOrLocked(UITouchesEvent *event) {
         IOHIDEventRef ref = (IOHIDEventRef)CFArrayGetValueAtIndex(children, j);
         if (_IOHIDEventGetType(ref) == kIOHIDEventTypeDigitizer) {
             CFIndex mask = _IOHIDEventGetIntegerValue(ref, kIOHIDEventFieldDigitizerEventMask);
-            // & 0x42800
-            if (mask & (kIOHIDDigitizerEventUpdateDensityMask | kIOHIDDigitizerEventUpdateTiltXMask | kIOHIDDigitizerEventUpdateAuxiliaryPressureMask))
+            if (mask & (kAppleEdgePendingOrLockedMask | kPencilEstimatedEventMask))
                 break;
-            // Pencil
-            if (mask & 0x70000007)
+            // kIOHIDDigitizerTransducerTypeStylus. Finger events use type 2.
+            if (_IOHIDEventGetIntegerValue(ref, kIOHIDEventFieldDigitizerType) == 0)
                 break;
         }
         j = i++;
@@ -146,6 +144,10 @@ BOOL blacklistedApp = NO;
 %hook UIScreenEdgePanGestureRecognizer
 
 + (BOOL)_shouldSupportStylusTouches {
+    return YES;
+}
+
++ (BOOL)_supportsStylusTouches {
     return YES;
 }
 

@@ -1,7 +1,7 @@
 Package: com.ps.pencilpro
 Name: Pencil Pro
 Depends: firmware (>= 9.0), gsc.ipad, mobilesubstrate
-Version: 0.0.1
+Version: 1.0.1
 Architecture: iphoneos-arm
 Description: Apple Pencil can do better.
 Maintainer: PoomSmart
